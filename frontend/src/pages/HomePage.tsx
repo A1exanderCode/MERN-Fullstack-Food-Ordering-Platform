@@ -26,7 +26,7 @@ const HomePage = () => {
             <span className="text-xl text-center text-orange-500">
                 More choices. More flavors. More to love.
             </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-4">
                 <img src={burgerImage} className="w-full h-full object-cover rounded-lg" />
                 <img src={steakImage} className="w-full h-full object-cover rounded-lg" />
                 <img src={pizzaImage} className="w-full h-full object-cover rounded-lg" />

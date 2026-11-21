@@ -5,6 +5,7 @@ import HomePage from "./pages/HomePage";
 const AppRoutes = () => {
     return(
         <Routes>
+          {/* AppRoutes.tsx decides which page to show, Layout.tsx provides the shared structure, and HomePage.tsx supplies the page-specific content. */}
           <Route path="/" element={<Layout><HomePage /></Layout>} />
           <Route path="/user-profile" element={<span>User Profile Page</span>} />
           <Route path="*" element={<Navigate to="/" />} />
