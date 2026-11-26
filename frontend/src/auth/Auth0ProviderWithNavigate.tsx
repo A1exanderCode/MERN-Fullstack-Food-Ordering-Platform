@@ -1,4 +1,8 @@
-import Auth0Provider from "@auth0/auth0-react";
+import {
+    Auth0Provider,
+    type User,
+    type AppState
+} from "@auth0/auth0-react";
 
 type Props = {
     children: React.ReactNode;
@@ -13,11 +17,16 @@ const Auth0ProviderWithNavigate = ({ children }: Props) => {
         throw new Error("Missing Auth0 configuration in environment variables. Unable to initialize Auth0Provider.");
     }
 
+    const onRedirectCallback = (appState?: AppState, user?: User) => {
+        console.log("USER", user);
+    }    
+
     return (
         <Auth0Provider
             domain={domain}
             clientId={clientId}
             authorizationParams={{ redirect_uri: redirectUri }} 
+            onRedirectCallback={onRedirectCallback}
         >
             {children}
         </Auth0Provider>
