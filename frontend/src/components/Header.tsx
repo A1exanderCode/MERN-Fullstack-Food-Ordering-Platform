@@ -12,7 +12,7 @@ const Header = () => {
                 >
                     MernEats.com
                 </Link>
-                <div className="md:hidden">
+                <div className="block md:hidden">
                     <MobileNav />
                 </div>
                 <div className="hidden md:block">
