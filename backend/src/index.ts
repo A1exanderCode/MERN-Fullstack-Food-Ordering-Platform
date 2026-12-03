@@ -3,6 +3,8 @@ import type { Request, Response } from "express";
 import cors from "cors";
 import "dotenv/config";
 import mongoose from "mongoose";
+// Use myUserRoute rather than router, because default export allows the importing file to choose its own variable name.
+import myUserRoute from "./routes/MyUserRoute";
 
 mongoose.connect(process.env.MONGODB_CONNECTION_STRING as string).then(() => console.log("Connected to MongoDB database."));
 
@@ -22,6 +24,8 @@ app.use(cors());
 app.get("/api/test", async (req: Request, res: Response) => {
     res.json({ message: "Hello!" });
 });
+
+app.use("/api/my/user", myUserRoute);
 
 // Start the server and listen on port 15000. When the server is ready, log a message to the console.
 app.listen(15000, () => {
