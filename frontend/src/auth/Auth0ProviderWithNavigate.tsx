@@ -28,7 +28,7 @@ const Auth0ProviderWithNavigate = ({ children }: Props) => {
         // if(user?.sub && user?.email){
         //     createUser({ auth0Id: user.sub, email: user.email });
         // }
-        navigate("/auth-callback");
+        navigate("/auth-callback", { replace: true });
     }
 
     return (
@@ -36,7 +36,8 @@ const Auth0ProviderWithNavigate = ({ children }: Props) => {
             domain={domain}
             clientId={clientId}
             authorizationParams={{ 
-                redirect_uri: redirectUri
+                redirect_uri: redirectUri,
+                audience,
             }} 
             onRedirectCallback={onRedirectCallback}
         >

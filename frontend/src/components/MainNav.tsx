@@ -4,13 +4,15 @@ import LoginButton from "./LoginButton";
 import UsernameMenu from "./UsernameMenu";
 
 const MainNav = () => {
-    const { loginWithRedirect, isAuthenticated } = useAuth0();
+    const { loginWithRedirect, isLoading, isAuthenticated } = useAuth0();
 
-     return (
+    // if (isLoading) return null;
+
+    return (
         <span className="flex space-x-2 items-center">
             {isAuthenticated ? <UsernameMenu /> : <LoginButton />}
         </span>
-     )
+    )
 }
 
 export default MainNav;
