@@ -16,13 +16,15 @@ const Auth0ProviderWithNavigate = ({ children }: Props) => {
     const domain = import.meta.env.VITE_AUTH0_DOMAIN;
     const clientId = import.meta.env.VITE_AUTH0_CLIENT_ID;
     const redirectUri = import.meta.env.VITE_AUTH0_CALLBACK_URI;
+    const audience = import.meta.env.VITE_AUTH0_AUDIENCE;
 
-    if(!domain || !clientId || !redirectUri) {
+    if(!domain || !clientId || !redirectUri || !audience) {
         throw new Error("Missing Auth0 configuration in environment variables. Unable to initialize Auth0Provider.");
     }
 
-    const onRedirectCallback = (appState?: AppState, user?: User) => {
-        console.log("USER", user);
+    // const onRedirectCallback = (appState?: AppState, user?: User)
+    const onRedirectCallback = () => {
+        // console.log("USER", user);
         // if(user?.sub && user?.email){
         //     createUser({ auth0Id: user.sub, email: user.email });
         // }
@@ -33,7 +35,9 @@ const Auth0ProviderWithNavigate = ({ children }: Props) => {
         <Auth0Provider
             domain={domain}
             clientId={clientId}
-            authorizationParams={{ redirect_uri: redirectUri }} 
+            authorizationParams={{ 
+                redirect_uri: redirectUri
+            }} 
             onRedirectCallback={onRedirectCallback}
         >
             {children}
