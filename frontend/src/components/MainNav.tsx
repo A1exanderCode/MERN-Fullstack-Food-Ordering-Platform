@@ -6,7 +6,7 @@ import UsernameMenu from "./UsernameMenu";
 const MainNav = () => {
     const { loginWithRedirect, isLoading, isAuthenticated } = useAuth0();
 
-    // if (isLoading) return null;
+    if (isLoading) return null;
 
     return (
         <span className="flex space-x-2 items-center">
