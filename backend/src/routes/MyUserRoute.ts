@@ -11,5 +11,6 @@ const router = express.Router();
 // Add jwtCheck, so we created an authenticated backend endpoint
 router.post("/", jwtCheck, MyUserController.createCurrentUser);
 router.put("/", jwtCheck, jwtParse, validateMyUserRequest, MyUserController.updateCurrentUser);
+router.get("/", jwtCheck, jwtParse, MyUserController.getCurrentUser);
 
 export default router;
