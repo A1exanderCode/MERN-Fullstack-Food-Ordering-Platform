@@ -1,5 +1,6 @@
 import { useAuth0 } from "@auth0/auth0-react";
 import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
@@ -77,9 +78,24 @@ export const useUpdateMyUser = () => {
     // Pass the fetch request to the useMutation hook, React Query can handle the request,
     //  which will handle the mutation state and provide useful methods for triggering the mutation and handling its result.
     // Destructuring the return value of useMutation, and we could get a function called mutateAsync, which is used to trigger the mutation, and we are gonna rename it to updateUser to make it clear, and some state variables like isLoading, isSuccess, isError, and error.
-    const { mutateAsync: updateUser, isPending } = useMutation({
+    const { 
+        mutateAsync: updateUser, 
+        isPending, 
+        isSuccess, 
+        isError, 
+        error 
+    } = useMutation({
         mutationFn: updateMyUserRequest,
     });
 
-    return { updateUser, isPending };
+    if(isSuccess){
+        toast.success("User profile updated successfully!");
+    }
+
+    if(error){
+        toast.error(error.toString());
+        reset(); // Reset the mutation state after showing the error toast
+    }
+
+    return { updateUser, isPending, isSuccess, isError, error };
 }
