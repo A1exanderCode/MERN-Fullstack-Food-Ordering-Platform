@@ -9,7 +9,17 @@ const UserProfilePage = () => {
         return <p>Loading...</p>;
     }
 
-    return <UserProfileForm onSave={updateUser} isLoading={isUpdatePending} />;
+    if(!currentUser){
+        return <span>Unable to load user profile</span>
+    }
+
+    return(
+        <UserProfileForm 
+            currentUser={currentUser}
+            onSave={updateUser}
+            isLoading={isUpdatePending} 
+        />
+    )
 }
 
 export default UserProfilePage;
