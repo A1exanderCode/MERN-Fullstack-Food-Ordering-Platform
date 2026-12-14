@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { User } from "@/types";
 
 import {
     Form,
@@ -27,14 +29,22 @@ const formSchema = z.object({
 type UserFormData = z.infer<typeof formSchema>;
 
 type Props = {
+    currentUser: User;
     onSave: (userProfileData: UserFormData) => void;
     isLoading: boolean;
 };
 
-const UserProfileForm = ({onSave, isLoading}: Props) => {
+const UserProfileForm = ({currentUser, onSave, isLoading}: Props) => {
     const form = useForm<UserFormData>({
-        resolver: zodResolver(formSchema)
+        resolver: zodResolver(formSchema),
+        defaultValues: currentUser
     });
+
+    // Once the currentUser prop changes, we want to reset the form with the new values.
+    // But do we change currentUser if we input user info in the form? Is currentUser only updated when we fetch the user info from the backend?
+    useEffect(() => {
+        form.reset(currentUser);
+    }, [currentUser, form])
 
     return(
         <Form {...form}>
