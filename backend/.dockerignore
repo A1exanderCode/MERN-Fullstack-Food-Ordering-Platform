@@ -1,0 +1,19 @@
+# Rename to backend/.dockerignore
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/
+!src/**
+src/index.js
+src/index.js.map
+src/index.d.ts
+src/index.d.ts.map
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/.npmrc
+**/.DS_Store
+**/*.pem
+**/*.key

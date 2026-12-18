@@ -1,0 +1,263 @@
+# Repository path: .github/workflows/backend.yml
+name: Food API
+'on':
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/backend.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Check backend
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    outputs:
+      release: ${{ steps.meta.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Identify this build
+        id: meta
+        run: echo "release=$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Compile and package the API
+        env:
+          RELEASE_ID: ${{ steps.meta.outputs.release }}
+        run: |
+          docker build --platform linux/arm64 -t food-demo:ci --build-arg RELEASE_ID ./backend
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' food-demo:ci)" = linux/arm64
+
+      - name: Test the container, token boundary, CORS and health checks
+        env:
+          RELEASE_ID: ${{ steps.meta.outputs.release }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create ci-net
+          docker run -d --name db --network ci-net mongo:8.0
+          docker run -d --name api --network ci-net -p 127.0.0.1:16001:16001 \
+            -e PORT=16001 -e FRONTEND_ORIGIN=https://example.cloudfront.net \
+            -e MONGODB_CONNECTION_STRING=mongodb://db:27017/food_ci \
+            -e AUTH0_AUDIENCE=https://ci.invalid \
+            -e AUTH0_ISSUER_BASE_URL=https://ci.invalid/ food-demo:ci
+          base=http://127.0.0.1:16001
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 "$base/ready" \
+            | jq -e '.ready == true' || { docker logs api; exit 1; }
+          curl -fsS -D "$RUNNER_TEMP/headers" "$base/health" | jq -e '.message == "health check successful"'
+          grep -Fiq "x-release-id: $RELEASE_ID" "$RUNNER_TEMP/headers"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/my/user")" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/missing")" = 404
+          curl -fsS -o /dev/null -D - -X OPTIONS "$base/api/my/user" \
+            -H 'Origin: https://example.cloudfront.net' -H 'Access-Control-Request-Method: PUT' \
+            -H 'Access-Control-Request-Headers: authorization,content-type' \
+            | grep -i 'access-control-allow-origin: https://example.cloudfront.net'
+          docker stop --time 5 db
+          test "$(curl --max-time 6 -sS -o /dev/null -w '%{http_code}' "$base/ready")" = 503
+          curl --max-time 5 -fsS "$base/health" | jq -e '.message == "health check successful"'
+
+      - name: Save the tested image for this run
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.API_DEPLOY_ENABLED == 'true'
+        run: docker save food-demo:ci -o "$RUNNER_TEMP/food.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.API_DEPLOY_ENABLED == 'true'
+        with:
+          name: image-${{ steps.meta.outputs.release }}
+          path: ${{ runner.temp }}/food.tar
+          compression-level: 1
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy API
+    environment: production-api
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.API_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: food-demo-api
+      cancel-in-progress: false
+      queue: max
+    env:
+      RELEASE_ID: ${{ needs.verify.outputs.release }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse a superseded API build or incomplete settings
+        env:
+          SUBNETS: ${{ vars.PUBLIC_SUBNETS }}
+          CLIENT_SG: ${{ vars.DB_CLIENT_SG }}
+          SECRET_ARN: ${{ vars.DOCDB_SECRET_ARN }}
+          DOMAIN: ${{ vars.AUTH0_DOMAIN }}
+          AUDIENCE: ${{ vars.AUTH0_AUDIENCE }}
+          SITE: ${{ vars.FRONTEND_ORIGIN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --quiet "$GITHUB_SHA" HEAD -- backend .github/workflows/backend.yml
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ && -n "$AWS_REGION" ]]
+          [[ "$SUBNETS" =~ ^subnet-[a-f0-9]+,subnet-[a-f0-9]+$ ]]
+          [[ "$CLIENT_SG" =~ ^sg-[a-f0-9]+$ ]]
+          [[ "$SECRET_ARN" == "arn:aws:secretsmanager:$AWS_REGION:$ACCOUNT_ID:secret:"* ]]
+          [[ "$DOMAIN" =~ ^[a-zA-Z0-9.-]+$ && -n "$AUDIENCE" ]]
+          [[ "$SITE" =~ ^https://[a-z0-9-]+\.cloudfront\.net$ ]]
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ needs.verify.outputs.release }}
+          path: ${{ runner.temp }}
+      - name: Check the release image and the AWS CLI before pushing
+        run: |
+          set -euo pipefail
+          docker load -i "$RUNNER_TEMP/food.tar"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' food-demo:ci)" = linux/arm64
+          for op in create-express-gateway-service update-express-gateway-service; do
+            aws ecs "$op" --generate-cli-skeleton input | jq -e 'has("cpuArchitecture")' >/dev/null || {
+              echo "::error::Use AWS CLI v2 with ECS Express Mode --cpu-architecture support."
+              exit 1
+            }
+          done
+
+      - name: Get temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/FoodDemoApiDeploy
+          role-session-name: food-demo-${{ github.run_id }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+
+      - name: Push to ECR and resolve the immutable digest
+        id: push
+        shell: bash
+        run: |
+          set -euo pipefail
+          registry="$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+          tag="$RELEASE_ID-push$GITHUB_RUN_ATTEMPT"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          docker tag food-demo:ci "$registry/food-demo:$tag"
+          docker push "$registry/food-demo:$tag"
+          digest=$(aws ecr describe-images --repository-name food-demo --image-ids "imageTag=$tag" \
+            --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "image=$registry/food-demo@$digest" >> "$GITHUB_OUTPUT"
+          echo "Candidate $RELEASE_ID • $registry/food-demo@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+      # Express Mode defaults to x86 on create. Set the CPU architecture on
+      # both calls, since the pinned v1.2.2 action has no architecture input.
+      - name: Create or update the ARM64 Express Mode service
+        id: ecs
+        shell: bash
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+          SUBNETS: ${{ vars.PUBLIC_SUBNETS }}
+          CLIENT_SG: ${{ vars.DB_CLIENT_SG }}
+          SECRET_ARN: ${{ vars.DOCDB_SECRET_ARN }}
+          DOMAIN: ${{ vars.AUTH0_DOMAIN }}
+          AUDIENCE: ${{ vars.AUTH0_AUDIENCE }}
+          SITE: ${{ vars.FRONTEND_ORIGIN }}
+        run: |
+          set -euo pipefail
+          service="arn:aws:ecs:$AWS_REGION:$ACCOUNT_ID:service/food-demo/food-demo"
+          container=$(jq -cn '{
+            image: env.IMAGE, containerPort: 15000,
+            environment: [
+              {name: "PORT", value: "15000"},
+              {name: "FRONTEND_ORIGIN", value: env.SITE},
+              {name: "DOCDB_CA_FILE", value: "/app/certs/global-bundle.pem"},
+              {name: "AUTH0_AUDIENCE", value: env.AUDIENCE},
+              {name: "AUTH0_ISSUER_BASE_URL", value: ("https://" + env.DOMAIN + "/")}
+            ],
+            secrets: [{name: "MONGODB_CONNECTION_STRING", valueFrom: env.SECRET_ARN}]
+          }')
+          network=$(jq -cn '{subnets: (env.SUBNETS | split(",")), securityGroups: [env.CLIENT_SG]}')
+          settings=(
+            --cpu-architecture ARM64 --cpu 256 --memory 512
+            --execution-role-arn "arn:aws:iam::$ACCOUNT_ID:role/FoodDemoExecution"
+            --primary-container "$container" --health-check-path /health
+            --network-configuration "$network"
+            --scaling-target 'minTaskCount=1,maxTaskCount=2,autoScalingMetric=AVERAGE_CPU,autoScalingTargetValue=60'
+          )
+
+          # Create only when ECS positively identifies a missing service.
+          describe_service() {
+            aws ecs describe-services --cluster food-demo --services "$service" --output json
+          }
+          state=$(describe_service)
+          if jq -e '.services == [] and [.failures[].reason] == ["MISSING"]' <<< "$state" >/dev/null; then
+            aws ecs create-express-gateway-service --cluster food-demo --service-name food-demo \
+              --infrastructure-role-arn "arn:aws:iam::$ACCOUNT_ID:role/FoodDemoInfrastructure" \
+              "${settings[@]}" >/dev/null
+          elif jq -e --arg arn "$service" '.services[0] | .status == "ACTIVE" and .serviceArn == $arn' <<< "$state" >/dev/null; then
+            aws ecs update-express-gateway-service --service-arn "$service" "${settings[@]}" >/dev/null
+          else
+            echo "::error::Unexpected ECS state. Inspect food-demo before trying again."
+            exit 1
+          fi
+
+          # Wait for the intended revision. A rollback can also leave a service stable.
+          for attempt in {1..90}; do
+            sleep 12
+            state=$(describe_service)
+            if ! jq -e '.services[0] | .status == "ACTIVE" and .desiredCount > 0 and
+              .runningCount == .desiredCount and (.deployments | length == 1)' <<< "$state" >/dev/null; then
+              continue
+            fi
+            config=$(aws ecs describe-express-gateway-service --service-arn "$service" --output json)
+            if endpoint=$(jq -er --arg image "$IMAGE" '
+              .service.activeConfigurations
+              | select(length > 0 and all(.[]; .cpuArchitecture == "ARM64" and .primaryContainer.image == $image))
+              | [.[] | .ingressPaths[]? | select(.accessType == "PUBLIC") | .endpoint][0] // empty
+            ' <<< "$config"); then
+              [[ "$endpoint" =~ ^(https://)?[a-zA-Z0-9.-]+\.ecs\.[a-z0-9-]+\.on\.aws/?$ ]]
+              echo "endpoint=$endpoint" >> "$GITHUB_OUTPUT"
+              echo "service-arn=$service" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::No stable ARM64 deployment with the expected digest and public endpoint."
+          exit 1
+
+      - name: Confirm the revision and smoke-test public HTTPS
+        env:
+          ENDPOINT: ${{ steps.ecs.outputs.endpoint }}
+          SERVICE: ${{ steps.ecs.outputs.service-arn }}
+          SITE: ${{ vars.FRONTEND_ORIGIN }}
+          EXPECTED: ${{ steps.push.outputs.image }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${ENDPOINT:?No successful endpoint returned. Check the ECS deployment.}"
+          host=${ENDPOINT#https://}
+          host=${host%/}
+          [[ "$host" =~ ^[a-zA-Z0-9.-]+\.ecs\.[a-z0-9-]+\.on\.aws$ ]]
+          base="https://$host"
+          aws ecs describe-express-gateway-service --service-arn "$SERVICE" --output json \
+            | jq -e --arg image "$EXPECTED" '.service.activeConfigurations |
+              (length > 0 and all(.[]; .cpuArchitecture == "ARM64" and .primaryContainer.image == $image))'
+          curl -fsS --max-time 10 --retry 3 --retry-all-errors -D "$RUNNER_TEMP/headers" "$base/health" \
+            | jq -e '.message == "health check successful"'
+          grep -Fiq "x-release-id: $RELEASE_ID" "$RUNNER_TEMP/headers"
+          curl -fsS --max-time 10 --retry 3 --retry-all-errors "$base/ready" | jq -e '.ready == true'
+          curl -fsS --max-time 10 -o /dev/null -D "$RUNNER_TEMP/preflight" -X OPTIONS "$base/api/my/user" \
+            -H "Origin: $SITE" -H "Access-Control-Request-Method: PUT" \
+            -H "Access-Control-Request-Headers: authorization,content-type"
+          grep -Fiq "access-control-allow-origin: $SITE" "$RUNNER_TEMP/preflight"
+          grep -Ei 'access-control-allow-methods:.*PUT' "$RUNNER_TEMP/preflight"
+          grep -Ei 'access-control-allow-headers:.*authorization' "$RUNNER_TEMP/preflight"
+          grep -Ei 'access-control-allow-headers:.*content-type' "$RUNNER_TEMP/preflight"
+          echo "Verified $RELEASE_ID • set API_ORIGIN to $base" >> "$GITHUB_STEP_SUMMARY"
