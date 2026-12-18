@@ -83,7 +83,8 @@ export const useUpdateMyUser = () => {
         isPending, 
         isSuccess, 
         isError, 
-        error 
+        error,
+        reset
     } = useMutation({
         mutationFn: updateMyUserRequest,
     });

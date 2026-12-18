@@ -1,4 +1,3 @@
-import landingImage from '../assets/landing.png'
 import burgerImage from '../assets/1-Burger.png'
 import steakImage from '../assets/2-Steak.png'
 import pizzaImage from '../assets/3-Pizza.png'

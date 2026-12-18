@@ -5,12 +5,16 @@ const UserProfilePage = () => {
     const { updateUser, isPending: isUpdatePending } = useUpdateMyUser();
     const { currentUser, isPending: isGetPending, error } = useGetMyUser();
 
-    if(isGetPending){
+    if (isGetPending) {
         return <p>Loading...</p>;
     }
 
-    if(!currentUser){
-        return <span>Unable to load user profile</span>
+    if (!currentUser) {
+        return (
+            <p role="alert">
+                {error?.message ?? "Unable to load user profile"}
+            </p>
+        );
     }
 
     return(
