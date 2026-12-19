@@ -5,6 +5,7 @@ import cors from "cors";
 import mongoose from "mongoose";
 // Use myUserRoute rather than router, because default export allows the importing file to choose its own variable name.
 import myUserRoute from "./routes/MyUserRoute";
+import { v2 as cloudinary } from "cloudinary";
 
 const port = Number(process.env.PORT ?? "15000");
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -67,13 +68,19 @@ app.use((_req, res) => {
 
 async function start() {
   const uri = process.env.MONGODB_CONNECTION_STRING;
+
   if (!uri || !process.env.AUTH0_AUDIENCE || !process.env.AUTH0_ISSUER_BASE_URL) {
     throw new Error("Missing server settings");
   }
+
   const ca = process.env.DOCDB_CA_FILE;
+
   mongoose.connection.on("error", (error: Error) => {
-    console.error("Database connection error", error.name);
+    console.error("[Database] Connection error:", error.name);
   });
+
+  console.log("[Database] Establishing database connection...");
+
   // Local MongoDB and the disposable CI container do not set DOCDB_CA_FILE.
   await mongoose.connect(uri, {
     serverSelectionTimeoutMS: 10000,
@@ -81,11 +88,29 @@ async function start() {
     minPoolSize: 0,
     ...(ca ? { tls: true, tlsCAFile: ca, retryWrites: false } : {}),
   });
-  const server = app.listen(port, "0.0.0.0", () => {
-    console.log("API listening", { port, release: process.env.RELEASE_ID ?? "local" });
+
+  console.log("[Database] Database connection established successfully");
+
+  console.log("[Cloudinary] Configuring Cloudinary SDK...");
+
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
   });
+
+  console.log("[Cloudinary] SDK configuration completed (connection not verified)");
+
+  console.log("[Server] Starting Express server...");
+
+  const server = app.listen(port, "0.0.0.0", () => {
+    console.log(`[Server] Express server started successfully on port ${port}`);
+    console.log(`[Server] Release ID: ${process.env.RELEASE_ID ?? "local"}`);
+  });
+
   process.once("SIGTERM", () => {
     setTimeout(() => process.exit(1), 25000).unref();
+
     server.close(() => {
       void mongoose.disconnect()
         .then(() => process.exit(0))
@@ -95,6 +120,9 @@ async function start() {
 }
 
 void start().catch((error: unknown) => {
-  console.error("API startup failed", error instanceof Error ? error.name : "unknown");
+  console.error(
+    "[Server] API startup failed:",
+    error instanceof Error ? error.name : "unknown"
+  );
   process.exit(1);
 });
