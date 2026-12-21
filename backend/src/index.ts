@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 // Use myUserRoute rather than router, because default export allows the importing file to choose its own variable name.
 import myUserRoute from "./routes/MyUserRoute";
 import { v2 as cloudinary } from "cloudinary";
+import myRestaurantRoute from "./routes/MyRestaurantRoute";
 
 const port = Number(process.env.PORT ?? "15000");
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -18,8 +19,9 @@ if (!origin || new URL(origin).origin !== origin || (production && !origin.start
   throw new Error("Set FRONTEND_ORIGIN to the exact browser origin without a trailing slash");
 }
 
+// index.ts is the application's composition root and bootstrap entry point
 // Create a new express server and assign it to a variable app
-// Think of app as server's main controller.
+// app is the Express application instance, it manages the registration of routes, middleware, configuration, and incoming request dispatching.
 const app = express();
 app.disable("x-powered-by");
 // app.use() tells Express to register middleware
@@ -61,10 +63,16 @@ app.get("/ready", async (_req, res) => {
 app.get("/api/test", (_req, res) => {
   res.json({ message: "Hello!" });
 });
+
+// Register API routes
 app.use("/api/my/user", myUserRoute);
+app.use("/api/my/restaurant", myRestaurantRoute);
+
+// Handle unmatched requests after all API routes
 app.use((_req, res) => {
   res.status(404).json({ error: "Not found" });
 });
+
 
 async function start() {
   const uri = process.env.MONGODB_CONNECTION_STRING;
